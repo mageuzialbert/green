@@ -1,0 +1,414 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// User management
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  password      String
+  firstName     String
+  lastName      String
+  phone         String?
+  role          UserRole  @default(FACILITY_ADMIN)
+  isActive      Boolean   @default(true)
+  lastLogin     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  facilities    Facility[]    @relation("FacilityUsers")
+  adminFacilities Facility[]  @relation("FacilityAdmins")
+  payments      Payment[]
+  maintenance   Maintenance[]
+  carbonCredits CarbonCredit[]
+  alerts        Alert[]
+  notifications Notification[]
+
+  @@map("users")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+  FACILITY_ADMIN
+  TECHNICIAN
+  VIEWER
+}
+
+// Facility management
+model Facility {
+  id                    String    @id @default(cuid())
+  facilityId            String    @unique // HFR-001-2024 format
+  name                  String
+  type                  FacilityType
+  nidaId                String    @unique
+  healthFacilityRegId   String    @unique
+  region                String
+  district              String
+  ward                  String
+  address               String?
+  coordinates           Json?     // {lat: number, lng: number}
+  numberOfStaff         Int
+  currentPowerSource    PowerSource
+  status                FacilityStatus @default(PENDING)
+  isActive              Boolean   @default(true)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  // Relations
+  users                 User[]    @relation("FacilityUsers")
+  admins                User[]    @relation("FacilityAdmins")
+  solarSystem           SolarSystem?
+  payments              Payment[]
+  maintenance           Maintenance[]
+  carbonCredits         CarbonCredit[]
+  alerts                Alert[]
+  energyData            EnergyData[]
+  temperatureData       TemperatureData[]
+  documents             Document[]
+
+  @@map("facilities")
+}
+
+enum FacilityType {
+  HOSPITAL
+  HEALTH_CENTER
+  DISPENSARY
+  CLINIC
+  PHARMACY
+  LABORATORY
+}
+
+enum PowerSource {
+  GRID
+  GENERATOR
+  SOLAR
+  BATTERY
+  NONE
+}
+
+enum FacilityStatus {
+  PENDING
+  ACTIVE
+  MAINTENANCE
+  SUSPENDED
+  INACTIVE
+}
+
+// Solar system management
+model SolarSystem {
+  id                    String    @id @default(cuid())
+  facilityId            String    @unique
+  packageType           SolarPackage
+  capacity              Float     // kW
+  batteryCapacity       Float     // kWh
+  inverterEfficiency    Float     // percentage
+  installationDate      DateTime
+  warrantyExpiry        DateTime
+  isActive              Boolean   @default(true)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  // Relations
+  facility              Facility  @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  energyData            EnergyData[]
+  temperatureData       TemperatureData[]
+  maintenance           Maintenance[]
+
+  @@map("solar_systems")
+}
+
+enum SolarPackage {
+  STANDARD_500W
+  STANDARD_1KW
+  STANDARD_2KW
+  PREMIUM_1KW
+  PREMIUM_2KW
+  CUSTOM
+}
+
+// Energy monitoring
+model EnergyData {
+  id                    String    @id @default(cuid())
+  facilityId            String
+  solarSystemId         String
+  timestamp             DateTime  @default(now())
+  powerGenerated        Float     // kWh
+  powerConsumed         Float     // kWh
+  batteryLevel          Float     // percentage
+  batteryVoltage        Float     // V
+  solarVoltage          Float     // V
+  inverterTemperature   Float     // °C
+  ambientTemperature    Float     // °C
+  humidity              Float     // percentage
+
+  // Relations
+  facility              Facility  @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  solarSystem           SolarSystem @relation(fields: [solarSystemId], references: [id], onDelete: Cascade)
+
+  @@map("energy_data")
+}
+
+// Temperature monitoring for vaccine storage
+model TemperatureData {
+  id                    String    @id @default(cuid())
+  facilityId            String
+  solarSystemId         String
+  timestamp             DateTime  @default(now())
+  fridgeTemperature     Float     // °C
+  roomTemperature       Float     // °C
+  humidity              Float     // percentage
+  isOptimal             Boolean   @default(true)
+
+  // Relations
+  facility              Facility  @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  solarSystem           SolarSystem @relation(fields: [solarSystemId], references: [id], onDelete: Cascade)
+
+  @@map("temperature_data")
+}
+
+// Payment management
+model Payment {
+  id                    String    @id @default(cuid())
+  facilityId            String
+  userId                String
+  amount                Float
+  currency              String    @default("USD")
+  paymentMethod         PaymentMethod
+  paymentPlan           PaymentPlan
+  status                PaymentStatus @default(PENDING)
+  dueDate               DateTime
+  paidDate              DateTime?
+  transactionId         String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  // Relations
+  facility              Facility  @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("payments")
+}
+
+enum PaymentMethod {
+  MPESA
+  AIRTEL_MONEY
+  TIGOPESA
+  BANK_TRANSFER
+  CREDIT_CARD
+  CASH
+}
+
+enum PaymentPlan {
+  MONTHLY
+  QUARTERLY
+  ANNUALLY
+  PAY_AS_YOU_GO
+  LEASE_TO_OWN
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  OVERDUE
+  CANCELLED
+  FAILED
+}
+
+// Carbon credit management
+model CarbonCredit {
+  id                    String    @id @default(cuid())
+  facilityId            String
+  userId                String
+  amount                Float     // kg CO2
+  date                  DateTime
+  type                  CarbonCreditType
+  status                CarbonCreditStatus @default(PENDING)
+  verificationDate      DateTime?
+  marketValue           Float?    // USD per kg
+  totalValue            Float?    // USD
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  // Relations
+  facility              Facility  @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("carbon_credits")
+}
+
+enum CarbonCreditType {
+  SOLAR_GENERATION
+  FUEL_DISPLACEMENT
+  BATTERY_OPTIMIZATION
+  SYSTEM_EFFICIENCY
+}
+
+enum CarbonCreditStatus {
+  PENDING
+  VERIFIED
+  TRADED
+  EXPIRED
+}
+
+// Maintenance management
+model Maintenance {
+  id                    String    @id @default(cuid())
+  facilityId            String
+  solarSystemId         String?
+  userId                String
+  type                  MaintenanceType
+  description           String
+  priority              Priority  @default(MEDIUM)
+  status                MaintenanceStatus @default(OPEN)
+  scheduledDate         DateTime?
+  completedDate         DateTime?
+  cost                  Float?
+  notes                 String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  // Relations
+  facility              Facility  @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  solarSystem           SolarSystem? @relation(fields: [solarSystemId], references: [id], onDelete: SetNull)
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("maintenance")
+}
+
+enum MaintenanceType {
+  PREVENTIVE
+  CORRECTIVE
+  EMERGENCY
+  INSPECTION
+  UPGRADE
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum MaintenanceStatus {
+  OPEN
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+// Alert system
+model Alert {
+  id                    String    @id @default(cuid())
+  facilityId            String
+  userId                String
+  type                  AlertType
+  severity              AlertSeverity
+  message               String
+  isRead                Boolean   @default(false)
+  isResolved            Boolean   @default(false)
+  resolvedAt            DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  // Relations
+  facility              Facility  @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("alerts")
+}
+
+enum AlertType {
+  SYSTEM_OFFLINE
+  LOW_BATTERY
+  HIGH_TEMPERATURE
+  PAYMENT_OVERDUE
+  MAINTENANCE_DUE
+  CARBON_CREDIT_READY
+  ENERGY_OPTIMIZATION
+}
+
+enum AlertSeverity {
+  INFO
+  WARNING
+  ERROR
+  CRITICAL
+}
+
+// Notification system
+model Notification {
+  id                    String    @id @default(cuid())
+  userId                String
+  type                  NotificationType
+  title                 String
+  message               String
+  isRead                Boolean   @default(false)
+  isSent                Boolean   @default(false)
+  sentAt                DateTime?
+  deliveryMethod        DeliveryMethod
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  // Relations
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
+
+enum NotificationType {
+  SYSTEM_ALERT
+  PAYMENT_REMINDER
+  MAINTENANCE_SCHEDULE
+  CARBON_CREDIT_UPDATE
+  ENERGY_REPORT
+  GENERAL
+}
+
+enum DeliveryMethod {
+  EMAIL
+  SMS
+  WHATSAPP
+  IN_APP
+  PUSH
+}
+
+// Document management
+model Document {
+  id                    String    @id @default(cuid())
+  facilityId            String
+  name                  String
+  type                  DocumentType
+  filePath              String
+  fileSize              Int
+  mimeType              String
+  uploadedBy            String
+  isPublic              Boolean   @default(false)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  // Relations
+  facility              Facility  @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+
+  @@map("documents")
+}
+
+enum DocumentType {
+  CONTRACT
+  INVOICE
+  MAINTENANCE_REPORT
+  ENERGY_REPORT
+  CARBON_CREDIT_CERT
+  TRAINING_MATERIAL
+  OTHER
+}
+
